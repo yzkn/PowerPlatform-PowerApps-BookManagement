@@ -1,0 +1,479 @@
+{
+  "properties": {
+    "connectionReferences": {},
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "metadata": {
+            "operationMetadataId": "ebf62c0f-8cac-4a84-80a1-96391e5a9571"
+          },
+          "type": "Request",
+          "kind": "PowerAppV2",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "title": "ISBN",
+                  "type": "string",
+                  "x-ms-dynamically-added": true,
+                  "description": "ISBNを指定してください",
+                  "x-ms-content-hint": "TEXT"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          }
+        }
+      },
+      "actions": {
+        "ISBN_を整える": {
+          "runAfter": {},
+          "type": "Compose",
+          "inputs": "@replace(replace(trim(triggerBody()['text']), '-', ''), ' ', '')"
+        },
+        "openBD_から取得する": {
+          "runAfter": {
+            "ISBN_を整える": [
+              "Succeeded"
+            ]
+          },
+          "type": "Http",
+          "inputs": {
+            "method": "GET",
+            "uri": "https://api.openbd.jp/v1/get?isbn=@{outputs('ISBN_を整える')}",
+            "retryPolicy": {
+              "type": "exponential",
+              "count": 3,
+              "interval": "PT5S",
+              "minimumInterval": "PT5S",
+              "maximumInterval": "PT15S"
+            }
+          },
+          "limit": {
+            "timeout": "PT30S"
+          }
+        },
+        "openBD_の書誌": {
+          "runAfter": {
+            "openBD_から取得する": [
+              "Succeeded",
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Compose",
+          "inputs": "@if(equals(outputs('openBD_から取得する')?['statusCode'], 200), coalesce(first(body('openBD_から取得する'))?['summary'], json('{}')), json('{}'))"
+        },
+        "openBD_にあるかを調べる": {
+          "runAfter": {
+            "openBD_の書誌": [
+              "Succeeded"
+            ]
+          },
+          "type": "If",
+          "expression": {
+            "not": {
+              "equals": [
+                "@coalesce(outputs('openBD_の書誌')?['title'], '')",
+                ""
+              ]
+            }
+          },
+          "actions": {
+            "openBD_の書誌を応答する": {
+              "runAfter": {},
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 200,
+                "body": {
+                  "error": "",
+                  "source": "openBD",
+                  "isbn": "@{outputs('ISBN_を整える')}",
+                  "title": "@{trim(string(coalesce(outputs('openBD_の書誌')?['title'], '')))}",
+                  "author": "@{trim(string(coalesce(outputs('openBD_の書誌')?['author'], '')))}",
+                  "series": "@{trim(string(coalesce(outputs('openBD_の書誌')?['series'], '')))}",
+                  "volume": "@{trim(string(coalesce(outputs('openBD_の書誌')?['volume'], '')))}",
+                  "publisher": "@{trim(string(coalesce(outputs('openBD_の書誌')?['publisher'], '')))}",
+                  "pubdate": "@{trim(string(coalesce(outputs('openBD_の書誌')?['pubdate'], '')))}",
+                  "coverurl": "@{trim(string(coalesce(outputs('openBD_の書誌')?['cover'], '')))}"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "title": "error",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "source": {
+                      "title": "source",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "isbn": {
+                      "title": "isbn",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "title",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "author": {
+                      "title": "author",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "series": {
+                      "title": "series",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "volume": {
+                      "title": "volume",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "publisher": {
+                      "title": "publisher",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "pubdate": {
+                      "title": "pubdate",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "coverurl": {
+                      "title": "coverurl",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "国会図書館サーチから取得する": {
+                "runAfter": {},
+                "type": "Http",
+                "inputs": {
+                  "method": "GET",
+                  "uri": "https://ndlsearch.ndl.go.jp/api/opensearch?cnt=1&isbn=@{outputs('ISBN_を整える')}",
+                  "retryPolicy": {
+                    "type": "exponential",
+                    "count": 3,
+                    "interval": "PT5S",
+                    "minimumInterval": "PT5S",
+                    "maximumInterval": "PT15S"
+                  }
+                },
+                "limit": {
+                  "timeout": "PT30S"
+                }
+              },
+              "XML_の書誌": {
+                "runAfter": {
+                  "国会図書館サーチから取得する": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "Compose",
+                "inputs": "@xml(body('国会図書館サーチから取得する'))"
+              },
+              "国会図書館にあるかを調べる": {
+                "runAfter": {
+                  "XML_の書誌": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "If",
+                "expression": {
+                  "not": {
+                    "equals": [
+                      "@trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dc:title''])')))",
+                      ""
+                    ]
+                  }
+                },
+                "actions": {
+                  "国会図書館の書誌を応答する": {
+                    "runAfter": {},
+                    "type": "Response",
+                    "kind": "PowerApp",
+                    "inputs": {
+                      "statusCode": 200,
+                      "body": {
+                        "error": "",
+                        "source": "国会図書館サーチ",
+                        "isbn": "@{outputs('ISBN_を整える')}",
+                        "title": "@{trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dc:title''])')))}",
+                        "author": "@{join(xpath(outputs('XML_の書誌'), '//*[local-name()=''item''][1]/*[name()=''dc:creator'']/text()'), ' / ')}",
+                        "series": "@{trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dcndl:seriesTitle''])')))}",
+                        "volume": "@{trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dcndl:volume''])')))}",
+                        "publisher": "@{trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dc:publisher''])')))}",
+                        "pubdate": "@{trim(string(xpath(outputs('XML_の書誌'), 'string(//*[local-name()=''item''][1]/*[name()=''dcterms:issued''])')))}",
+                        "coverurl": "@{if(equals(length(outputs('ISBN_を整える')), 13), concat('https://ndlsearch.ndl.go.jp/thumbnail/', outputs('ISBN_を整える'), '.jpg'), '')}"
+                      },
+                      "schema": {
+                        "type": "object",
+                        "properties": {
+                          "error": {
+                            "title": "error",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "source": {
+                            "title": "source",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "isbn": {
+                            "title": "isbn",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "title": {
+                            "title": "title",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "author": {
+                            "title": "author",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "series": {
+                            "title": "series",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "volume": {
+                            "title": "volume",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "title": "publisher",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "pubdate": {
+                            "title": "pubdate",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          },
+                          "coverurl": {
+                            "title": "coverurl",
+                            "x-ms-dynamically-added": true,
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "else": {
+                  "actions": {
+                    "該当なしを応答する": {
+                      "runAfter": {},
+                      "type": "Response",
+                      "kind": "PowerApp",
+                      "inputs": {
+                        "statusCode": 200,
+                        "body": {
+                          "error": "@{if(equals(outputs('openBD_から取得する')?['statusCode'], 200), 'notfound', 'openbd')}",
+                          "source": "",
+                          "isbn": "",
+                          "title": "",
+                          "author": "",
+                          "series": "",
+                          "volume": "",
+                          "publisher": "",
+                          "pubdate": "",
+                          "coverurl": ""
+                        },
+                        "schema": {
+                          "type": "object",
+                          "properties": {
+                            "error": {
+                              "title": "error",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "source": {
+                              "title": "source",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "isbn": {
+                              "title": "isbn",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "title": {
+                              "title": "title",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "author": {
+                              "title": "author",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "series": {
+                              "title": "series",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "volume": {
+                              "title": "volume",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "publisher": {
+                              "title": "publisher",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "pubdate": {
+                              "title": "pubdate",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            },
+                            "coverurl": {
+                              "title": "coverurl",
+                              "x-ms-dynamically-added": true,
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "取得の失敗を応答する": {
+                "runAfter": {
+                  "国会図書館サーチから取得する": [
+                    "Failed",
+                    "TimedOut"
+                  ],
+                  "XML_の書誌": [
+                    "Failed",
+                    "Skipped",
+                    "TimedOut"
+                  ]
+                },
+                "type": "Response",
+                "kind": "PowerApp",
+                "inputs": {
+                  "statusCode": 200,
+                  "body": {
+                    "error": "@{concat('ndl:', string(coalesce(outputs('国会図書館サーチから取得する')?['statusCode'], 0)))}",
+                    "source": "",
+                    "isbn": "",
+                    "title": "",
+                    "author": "",
+                    "series": "",
+                    "volume": "",
+                    "publisher": "",
+                    "pubdate": "",
+                    "coverurl": ""
+                  },
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "error": {
+                        "title": "error",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "source": {
+                        "title": "source",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "isbn": {
+                        "title": "isbn",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "title": {
+                        "title": "title",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "author": {
+                        "title": "author",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "series": {
+                        "title": "series",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "volume": {
+                        "title": "volume",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "publisher": {
+                        "title": "publisher",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "pubdate": {
+                        "title": "pubdate",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "coverurl": {
+                        "title": "coverurl",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "失敗で終了する": {
+                "runAfter": {
+                  "取得の失敗を応答する": [
+                    "Succeeded"
+                  ]
+                },
+                "type": "Terminate",
+                "inputs": {
+                  "runStatus": "Failed",
+                  "runError": {
+                    "code": "BookApiFailed",
+                    "message": "書誌の API を呼び出せませんでした。"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
